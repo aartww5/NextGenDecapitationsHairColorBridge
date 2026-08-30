@@ -147,7 +147,7 @@ namespace
             }
 
             const auto headHandle = head;
-            const auto color = a_result.GetSInt();
+            auto color = a_result.GetSInt();
             const auto taskInterface = SKSE::GetTaskInterface();
             if (!taskInterface) {
                 SKSE::log::warn("SKSE task interface unavailable; head hair color was not applied.");
