@@ -154,7 +154,7 @@ namespace
                 return;
             }
 
-            taskInterface->AddTask([headHandle, color]() {
+            taskInterface->AddTask([headHandle, color]() mutable {
                 const auto headActor = headHandle.get();
                 if (!headActor) {
                     return;
@@ -166,7 +166,7 @@ namespace
                 }
 
                 RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback = nullptr;
-                auto* args = RE::MakeFunctionArguments(headActor.get(), color);
+                auto* args = RE::MakeFunctionArguments(headActor.get(), std::move(color));
                 if (!vm->DispatchStaticCall(
                         RE::BSFixedString("CustomHairColor"),
                         RE::BSFixedString("SetHairColor"),
