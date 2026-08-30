@@ -1,0 +1,6 @@
+build/
+extern/
+artifact/
+cloud-artifact/
+*.suo
+*.user

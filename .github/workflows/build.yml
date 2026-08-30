@@ -1,0 +1,90 @@
+name: Build SKSE plugin
+
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out patch source
+        uses: actions/checkout@v4
+
+      - name: Check out pinned CommonLibVR ng source
+        uses: actions/checkout@v4
+        with:
+          repository: alandtse/CommonLibVR
+          ref: 3d81614617910e7f34b33d8750881811b5e36445
+          path: extern/CommonLibVR
+          fetch-depth: 1
+
+      - name: Check out pinned MinHook v1.3.4 source
+        uses: actions/checkout@v4
+        with:
+          repository: TsudaKageyu/minhook
+          ref: c3fcafdc10146beb5919319d0683e44e3c30d537
+          path: extern/minhook
+          fetch-depth: 1
+
+      - name: Select a same-toolset CommonLib source build
+        shell: pwsh
+        run: |
+          Remove-Item -LiteralPath 'extern/CommonLibVR/.git' -Recurse -Force
+          Remove-Item -LiteralPath 'extern/minhook/.git' -Recurse -Force
+
+      - name: Set up xmake
+        uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: '3.0.5'
+
+      - name: Configure RelWithDebInfo build
+        shell: pwsh
+        run: xmake f -p windows -a x64 -m releasedbg --skyrim_ae=n --skyrim_vr=n -y
+
+      - name: Build
+        shell: pwsh
+        run: xmake -vD -y
+
+      - name: Stage and verify artifacts
+        shell: pwsh
+        run: |
+          $dlls = @(Get-ChildItem -LiteralPath build -Recurse -Filter NextGenDecapitationsHairColorBridge.dll)
+          $pdbs = @(Get-ChildItem -LiteralPath build -Recurse -Filter NextGenDecapitationsHairColorBridge.pdb)
+          if ($dlls.Count -ne 1) { throw "Expected one plugin DLL, found $($dlls.Count)." }
+          if ($pdbs.Count -ne 1) { throw "Expected one plugin PDB, found $($pdbs.Count)." }
+
+          $plugins = Join-Path $PWD 'artifact/SKSE/Plugins'
+          New-Item -ItemType Directory -Path $plugins -Force | Out-Null
+          Copy-Item -LiteralPath $dlls[0].FullName -Destination $plugins
+          Copy-Item -LiteralPath $pdbs[0].FullName -Destination $plugins
+
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $dumpbin = Get-ChildItem -LiteralPath (Join-Path $vsPath 'VC/Tools/MSVC') -Recurse -Filter dumpbin.exe |
+            Where-Object FullName -Match '\\Hostx64\\x64\\dumpbin.exe$' |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $dumpbin) { throw 'dumpbin.exe was not found.' }
+
+          $exports = (& $dumpbin.FullName /nologo /exports $dlls[0].FullName) -join "`r`n"
+          $depends = (& $dumpbin.FullName /nologo /dependents $dlls[0].FullName) -join "`r`n"
+          if ($exports -notmatch 'SKSEPlugin_Load') { throw 'SKSEPlugin_Load export is missing.' }
+          if ($exports -notmatch 'SKSEPlugin_Version') { throw 'SKSEPlugin_Version export is missing.' }
+          Set-Content -LiteralPath 'artifact/exports.txt' -Value $exports -Encoding utf8
+          Set-Content -LiteralPath 'artifact/dependencies.txt' -Value $depends -Encoding utf8
+          Get-FileHash -LiteralPath $dlls[0].FullName -Algorithm SHA256 |
+            Format-List |
+            Out-File -LiteralPath 'artifact/sha256.txt' -Encoding utf8
+
+      - name: Upload plugin package
+        uses: actions/upload-artifact@v4
+        with:
+          name: NextGenDecapitationsHairColorBridge-1.0.0
+          path: artifact/
+          if-no-files-found: error
+          retention-days: 7
